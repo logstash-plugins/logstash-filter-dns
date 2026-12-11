@@ -91,6 +91,8 @@ class LogStash::Filters::DNS < LogStash::Filters::Base
 
   attr_reader :hit_cache
   attr_reader :failed_cache
+  attr_reader :reverse_hit_cache
+  attr_reader :reverse_failed_cache
 
   public
   def register
@@ -106,6 +108,17 @@ class LogStash::Filters::DNS < LogStash::Filters::Base
 
     if @failed_cache_size > 0
       @failed_cache = LruRedux::TTL::ThreadSafeCache.new(@failed_cache_size, @failed_cache_ttl)
+    end
+
+    # `resolve` and `reverse` need separate caches: both are keyed by the raw field value,
+    # so on an IP address `resolve` caches the address itself, which `reverse` would then
+    # return from the shared cache instead of the host name.
+    if @hit_cache_size > 0
+      @reverse_hit_cache = LruRedux::TTL::ThreadSafeCache.new(@hit_cache_size, @hit_cache_ttl)
+    end
+
+    if @failed_cache_size > 0
+      @reverse_failed_cache = LruRedux::TTL::ThreadSafeCache.new(@failed_cache_size, @failed_cache_ttl)
     end
 
     @ip_validator = Resolv::AddressRegex
@@ -290,25 +303,25 @@ class LogStash::Filters::DNS < LogStash::Filters::Base
         return
       end
       begin
-        return if @failed_cache && @failed_cache.key?(raw) # recently failed resolv, skip
-        if @hit_cache
-          hostname = @hit_cache[raw]
+        return if @reverse_failed_cache && @reverse_failed_cache.key?(raw) # recently failed resolv, skip
+        if @reverse_hit_cache
+          hostname = @reverse_hit_cache[raw]
           if hostname.nil?
             if hostname = retriable_getname(raw)
-              @hit_cache[raw] = hostname
+              @reverse_hit_cache[raw] = hostname
             end
           end
         else
           hostname = retriable_getname(raw)
         end
         if hostname.nil?
-          @failed_cache[raw] = true if @failed_cache
+          @reverse_failed_cache[raw] = true if @reverse_failed_cache
           @logger.debug("DNS: couldn't resolve the address.",
                         :field => field, :value => raw)
           return
         end
       rescue Resolv::ResolvTimeout
-        @failed_cache[raw] = true if @failed_cache
+        @reverse_failed_cache[raw] = true if @reverse_failed_cache
         @logger.debug("DNS: timeout on resolving address.",
                       :field => field, :value => raw)
         @tag_on_timeout.each { |tag| event.tag(tag) }
