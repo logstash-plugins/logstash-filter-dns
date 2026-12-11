@@ -405,6 +405,51 @@ describe LogStash::Filters::DNS do
       end
     end
 
+    describe "hit cache shared by resolve and reverse (#70)" do
+      let(:subject) { LogStash::Filters::DNS.new(config) }
+      let(:config) { { "resolve" => ["domain"], "reverse" => ["ip"], "action" => "replace", "hit_cache_size" => 10 } }
+      let(:event) { LogStash::Event.new("domain" => "8.8.8.8", "ip" => "8.8.8.8") }
+
+      before(:each) do
+        allow(subject).to receive(:getaddress).with("8.8.8.8").and_return("8.8.8.8")
+        allow(subject).to receive(:getname).with("8.8.8.8").and_return("dns.google")
+        subject.register
+      end
+
+      it "does not return the cached resolve result for a reverse lookup" do
+        subject.filter(event)
+        expect(event.get("domain")).to eq("8.8.8.8")
+        expect(event.get("ip")).to eq("dns.google")
+      end
+
+      it "keeps resolve results out of the reverse cache and vice versa" do
+        subject.filter(event)
+        expect(subject.hit_cache["8.8.8.8"]).to eq("8.8.8.8")
+        expect(subject.reverse_hit_cache["8.8.8.8"]).to eq("dns.google")
+      end
+    end
+
+    describe "failed cache shared by resolve and reverse (#70)" do
+      let(:subject) { LogStash::Filters::DNS.new(config) }
+      let(:config) { { "resolve" => ["domain"], "reverse" => ["ip"], "action" => "replace", "failed_cache_size" => 10 } }
+      let(:resolve_event) { LogStash::Event.new("domain" => "8.8.8.8") }
+      let(:reverse_event) { LogStash::Event.new("ip" => "8.8.8.8") }
+
+      before(:each) do
+        allow(subject).to receive(:getaddress).with("8.8.8.8").and_return(nil)
+        allow(subject).to receive(:getname).with("8.8.8.8").and_return("dns.google")
+        subject.register
+        allow(subject.logger).to receive(:warn).with(any_args)
+      end
+
+      it "does not skip a reverse lookup because resolve failed for the same value" do
+        subject.filter(resolve_event)
+        expect(subject.failed_cache["8.8.8.8"]).to eq(true)
+        subject.filter(reverse_event)
+        expect(reverse_event.get("ip")).to eq("dns.google")
+      end
+    end
+
     describe "retries" do
 
       let(:host) { "unknownhost" }
