@@ -1,5 +1,5 @@
 ## 3.2.1
-  - Fixed an issue where `resolve` and `reverse` shared the hit and failed caches, so a cached `resolve` result on an IP address was returned by `reverse` instead of the host name [#70](https://github.com/logstash-plugins/logstash-filter-dns/issues/70)
+  - Fixed an issue where `resolve` and `reverse` shared the hit and failed caches, so a cached `resolve` result on an IP address was returned by `reverse` instead of the host name [#76](https://github.com/logstash-plugins/logstash-filter-dns/pull/76)
 
 ## 3.2.0
   - Support adding tag(s) on DNS lookup times out, defaults to `["_dnstimeout"]` [#67](https://github.com/logstash-plugins/logstash-filter-dns/pull/67)
